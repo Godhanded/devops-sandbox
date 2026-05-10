@@ -1,0 +1,50 @@
+version: "3.8"
+
+# Platform infrastructure services.
+# Env containers are NOT defined here — created dynamically by create_env.sh.
+#
+# cleanup_daemon.sh and health_poller.sh are run via nohup on the HOST by
+# 'make up' (the task requires nohup; running them here would need a custom
+# image with jq+docker installed, adding unnecessary complexity).
+
+services:
+  nginx:
+    build:
+      context: ./nginx
+    container_name: sandbox-nginx
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      # conf.d/ is written to by create_env.sh / destroy_env.sh at runtime.
+      # Mounting it here means Nginx sees changes without a container restart.
+      - ./nginx/conf.d:/etc/nginx/conf.d
+      # Nginx logs go to stdout/stderr — visible via: docker logs sandbox-nginx
+    networks:
+      - sandbox-gateway
+
+  api:
+    build:
+      context: ./platform
+    container_name: sandbox-api
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    volumes:
+      - ./envs:/app/envs
+      - ./logs:/app/logs
+      # Scripts mounted here so they run at /app/platform/ inside the container
+      - ./platform:/app/platform
+      # nginx conf.d so create_env.sh can write configs from inside the container
+      - ./nginx/conf.d:/app/nginx/conf.d
+      # Docker socket — lets the API call docker commands via the bash scripts
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - sandbox-gateway
+    depends_on:
+      - nginx
+
+networks:
+  sandbox-gateway:
+    name: sandbox-gateway
+    driver: bridge
